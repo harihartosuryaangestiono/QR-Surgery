@@ -33,9 +33,25 @@ export function buildPatientQrUrl(qrId: string): string {
 }
 
 /**
+ * Normalizes a raw QR token or path segment (handles legacy prefixes like QRSURG: or QRS-ID:).
+ */
+export function normalizeQrToken(rawId: string): string {
+  let clean = rawId.trim();
+  if (clean.toUpperCase().startsWith('QRSURG:')) {
+    clean = clean.slice('QRSURG:'.length).trim();
+  } else if (clean.toUpperCase().startsWith('QRS-ID:')) {
+    clean = clean.slice('QRS-ID:'.length).trim();
+  }
+  return clean;
+}
+
+/**
  * Extracts the opaque patient ID from a scanned QR string.
- * Supports full URLs (`https://<domain>/p/<id-acak>`), relative paths (`/p/<id-acak>`),
- * or raw opaque IDs.
+ * Supports:
+ * - Full URLs (`https://<domain>/p/<id-acak>`, including legacy `/p/QRS-PAT-...`)
+ * - Relative paths (`/p/<id-acak>`)
+ * - Legacy QR payloads (`QRS-PAT-...`, `QRSURG:QRS-PAT-...`, `QRS-ID:...`)
+ * - Raw opaque alphanumeric IDs
  */
 export function parseQrPayload(rawText: string): {
   kind: 'patient' | 'unknown';
@@ -46,26 +62,38 @@ export function parseQrPayload(rawText: string): {
     return { kind: 'unknown', qrId: '' };
   }
 
-  // Match URL or path containing /p/<id>
+  // 1. Match full URL containing /p/<id>
   try {
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    if (/^https?:\/\//i.test(trimmed)) {
       const url = new URL(trimmed);
-      const match = url.pathname.match(/^\/p\/([A-Za-z0-9_-]{4,64})\/?$/);
+      const match = url.pathname.match(/\/p\/([^/]+)\/?$/i);
       if (match?.[1]) {
-        return { kind: 'patient', qrId: decodeURIComponent(match[1]) };
+        const candidate = normalizeQrToken(decodeURIComponent(match[1]));
+        if (/^[A-Za-z0-9_-]{4,64}$/.test(candidate)) {
+          return { kind: 'patient', qrId: candidate };
+        }
       }
     }
   } catch {
     // Fall through to path/token check
   }
 
-  const pathMatch = trimmed.match(/^\/p\/([A-Za-z0-9_-]{4,64})\/?$/);
+  // 2. Match relative path /p/<id>
+  const pathMatch = trimmed.match(/^\/?p\/([^/?#]+)\/?/i);
   if (pathMatch?.[1]) {
-    return { kind: 'patient', qrId: decodeURIComponent(pathMatch[1]) };
+    const candidate = normalizeQrToken(decodeURIComponent(pathMatch[1]));
+    if (/^[A-Za-z0-9_-]{4,64}$/.test(candidate)) {
+      return { kind: 'patient', qrId: candidate };
+    }
   }
 
-  if (/^[A-Za-z0-9_-]{6,64}$/.test(trimmed)) {
-    return { kind: 'patient', qrId: trimmed };
+  // 3. Match legacy QRS-PAT-... or prefixed QRSURG:/QRS-ID: or raw token
+  const normalized = normalizeQrToken(trimmed);
+  if (/^QRS-PAT-[A-Za-z0-9_-]{4,64}$/i.test(normalized)) {
+    return { kind: 'patient', qrId: normalized.toUpperCase() };
+  }
+  if (/^[A-Za-z0-9_-]{6,64}$/.test(normalized)) {
+    return { kind: 'patient', qrId: normalized };
   }
 
   return { kind: 'unknown', qrId: '' };

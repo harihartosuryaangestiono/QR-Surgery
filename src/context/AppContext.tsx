@@ -4,10 +4,11 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { repositories } from '../data/repositories';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured, missingSupabaseMessage } from '../lib/supabase';
 import type {
   AppSettings,
   ChecklistPhaseId,
@@ -19,7 +20,7 @@ import type {
   UserProfile,
   VerificationSession,
 } from '../types/domain';
-import { parseQrPayload } from '../utils/qrToken';
+import { normalizeQrToken, parseQrPayload } from '../utils/qrToken';
 import {
   comparePatientWithSurgicalPlan,
   compareSurgicalSide,
@@ -48,12 +49,16 @@ function applyColorScheme(pref: ColorSchemePreference) {
 
 function triggerFeedback(settings: AppSettings, type: 'success' | 'error' | 'tap') {
   if (settings.vibrationFeedback && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    if (type === 'error') {
-      navigator.vibrate([80, 50, 80]);
-    } else if (type === 'success') {
-      navigator.vibrate([40, 30, 60]);
-    } else {
-      navigator.vibrate(20);
+    try {
+      if (type === 'error') {
+        navigator.vibrate([80, 50, 80]);
+      } else if (type === 'success') {
+        navigator.vibrate([40, 30, 60]);
+      } else {
+        navigator.vibrate(20);
+      }
+    } catch {
+      // Ignore vibration errors on iOS Safari
     }
   }
   if (settings.soundFeedback && typeof window !== 'undefined' && 'AudioContext' in window) {
@@ -81,9 +86,11 @@ interface AppContextValue {
   notifications: NotificationItem[];
   unreadCount: number;
   isBooting: boolean;
+  bootError: string | null;
   supabaseReady: boolean;
   toastMessage: { text: string; tone: 'info' | 'success' | 'error' } | null;
   showToast: (text: string, tone?: 'info' | 'success' | 'error') => void;
+  retryBoot: () => void;
   login: (email: string, password: string) => Promise<UserProfile>;
   requestPasswordReset: (email: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -92,7 +99,10 @@ interface AppContextValue {
   ) => Promise<void>;
   uploadUserAvatar: (file: File) => Promise<string>;
   updateSettings: (patch: Partial<Omit<AppSettings, 'id'>>) => Promise<void>;
-  loadPatientVerificationByQrId: (qrId: string) => Promise<VerificationSession>;
+  loadPatientVerificationByQrId: (
+    qrId: string,
+    options?: { forceReload?: boolean }
+  ) => Promise<VerificationSession>;
   startVerificationFromScan: (rawQr: string) => Promise<{ qrId: string; session: VerificationSession }>;
   startVerificationForPatient: (
     patient: Patient,
@@ -118,8 +128,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     vibrationFeedback: true,
   });
   const [activeSession, setActiveSession] = useState<VerificationSession | null>(null);
+  const activeSessionRef = useRef<VerificationSession | null>(null);
+  useEffect(() => {
+    activeSessionRef.current = activeSession;
+  }, [activeSession]);
+
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [isBooting, setIsBooting] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(
+    isSupabaseConfigured ? null : missingSupabaseMessage
+  );
+  const [bootTick, setBootTick] = useState(0);
   const [toastMessage, setToastMessage] = useState<{
     text: string;
     tone: 'info' | 'success' | 'error';
@@ -134,6 +153,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+
+  const retryBoot = useCallback(() => {
+    setBootError(isSupabaseConfigured ? null : missingSupabaseMessage);
+    setIsBooting(true);
+    setBootTick((t) => t + 1);
+  }, []);
 
   const refreshNotifications = useCallback(async () => {
     if (!isSupabaseConfigured) return;
@@ -160,29 +185,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applyColorScheme(loadedSettings.colorScheme);
         setActiveSession(loadedSession);
 
-        if (isSupabaseConfigured) {
-          const currentUser = await repositories.auth.getCurrentUser();
-          if (!mounted) return;
-          setUser(currentUser);
-          if (currentUser) {
-            const list = await repositories.notifications.list().catch(() => []);
-            if (mounted) setNotifications(list);
-          }
+        if (!isSupabaseConfigured) {
+          setBootError(missingSupabaseMessage);
+          return;
+        }
 
-          unsubscribe = repositories.auth.onAuthStateChange((nextUser) => {
-            if (!mounted) return;
-            setUser(nextUser);
-            if (nextUser) {
-              repositories.notifications
-                .list()
-                .then((list) => {
-                  if (mounted) setNotifications(list);
-                })
-                .catch(() => {});
-            } else {
-              setNotifications([]);
-            }
-          });
+        setBootError(null);
+        const currentUser = await repositories.auth.getCurrentUser();
+        if (!mounted) return;
+        setUser(currentUser);
+        if (currentUser) {
+          const list = await repositories.notifications.list().catch(() => []);
+          if (mounted) setNotifications(list);
+        }
+
+        unsubscribe = repositories.auth.onAuthStateChange((nextUser) => {
+          if (!mounted) return;
+          setUser(nextUser);
+          if (nextUser) {
+            repositories.notifications
+              .list()
+              .then((list) => {
+                if (mounted) setNotifications(list);
+              })
+              .catch(() => {});
+          } else {
+            setNotifications([]);
+          }
+        });
+      } catch (err) {
+        if (mounted) {
+          setBootError(
+            err instanceof Error
+              ? err.message
+              : 'Gagal menghubungkan ke layanan autentikasi Supabase.'
+          );
         }
       } finally {
         if (mounted) setIsBooting(false);
@@ -203,7 +240,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubscribe?.();
       window.removeEventListener('storage', handleStorage);
     };
-  }, []);
+  }, [bootTick]);
 
   const login = useCallback(async (email: string, password: string) => {
     const loggedIn = await repositories.auth.loginWithEmail(email, password);
@@ -308,15 +345,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadPatientVerificationByQrId = useCallback(
-    async (qrId: string) => {
-      // Reuse current active session if it already belongs to the same QR ID and is still in progress
-      if (
-        activeSession &&
-        activeSession.patientSnapshot.qrId === qrId &&
-        activeSession.status !== 'completed'
-      ) {
-        return activeSession;
+    async (rawQrId: string, options?: { forceReload?: boolean }) => {
+      const qrId = normalizeQrToken(rawQrId);
+      if (!qrId) {
+        throw new Error('Kode QR tidak valid atau kosong.');
       }
+
+      const existing = activeSessionRef.current;
+      if (
+        !options?.forceReload &&
+        existing &&
+        existing.patientSnapshot?.qrId?.toLowerCase() === qrId.toLowerCase() &&
+        existing.status !== 'completed'
+      ) {
+        return existing;
+      }
+
       const found = await repositories.patients.getByQrId(qrId);
       if (!found) {
         throw new Error(
@@ -330,7 +374,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       return startVerificationForPatient(found.patient, found.plan);
     },
-    [activeSession, startVerificationForPatient]
+    [startVerificationForPatient]
   );
 
   const startVerificationFromScan = useCallback(
@@ -338,11 +382,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const parsed = parseQrPayload(rawQr);
       if (parsed.kind !== 'patient' || !parsed.qrId) {
         throw new Error(
-          'QR Code tidak valid. Pastikan QR berasal dari gelang pasien QR-SURGERY (https://<domain>/p/<id>).'
+          'QR Code tidak valid. Pastikan QR berasal dari gelang pasien QR-SURGERY (format URL /p/<id> atau QRS-PAT-...).'
         );
       }
-      const session = await loadPatientVerificationByQrId(parsed.qrId);
-      return { qrId: parsed.qrId, session };
+      const session = await loadPatientVerificationByQrId(parsed.qrId, { forceReload: true });
+      return { qrId: session.patientSnapshot.qrId, session };
     },
     [loadPatientVerificationByQrId]
   );
@@ -512,9 +556,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       notifications,
       unreadCount,
       isBooting,
+      bootError,
       supabaseReady: isSupabaseConfigured,
       toastMessage,
       showToast,
+      retryBoot,
       login,
       requestPasswordReset,
       logout,
@@ -539,8 +585,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       notifications,
       unreadCount,
       isBooting,
+      bootError,
       toastMessage,
       showToast,
+      retryBoot,
       login,
       requestPasswordReset,
       logout,

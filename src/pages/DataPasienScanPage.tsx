@@ -4,7 +4,9 @@ import { motion } from 'framer-motion';
 import {
   AlertOctagon,
   CheckCircle2,
+  Home,
   MapPin,
+  RefreshCw,
   Stethoscope,
   Wrench,
   XCircle,
@@ -22,25 +24,30 @@ export function DataPasienScanPage() {
 
   const [loading, setLoading] = useState(Boolean(qrId));
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     document.title = 'Data Pasien | QR-SURGERY';
   }, []);
 
   useEffect(() => {
-    if (!qrId) return;
+    if (!qrId) {
+      return;
+    }
     let active = true;
     (async () => {
       setLoading(true);
       setLoadError(null);
       try {
-        await loadPatientVerificationByQrId(qrId);
+        await loadPatientVerificationByQrId(qrId, {
+          forceReload: retryCount > 0,
+        });
       } catch (err) {
         if (active) {
           setLoadError(
             err instanceof Error
               ? err.message
-              : 'QR Code tidak dikenali atau pasien sudah nonaktif.'
+              : 'QR Code tidak dikenali, pasien nonaktif, atau akses ditolak.'
           );
         }
       } finally {
@@ -50,12 +57,15 @@ export function DataPasienScanPage() {
     return () => {
       active = false;
     };
-  }, [qrId, loadPatientVerificationByQrId]);
+  }, [qrId, retryCount, loadPatientVerificationByQrId]);
 
-  if (loading) {
+  if (qrId && loading) {
     return (
       <MobileFrameLayout title="Data Pasien" showBack onBack={() => navigate('/scan')}>
-        <div className="space-y-4 pt-2">
+        <div className="space-y-4 pt-2" role="status" aria-live="polite">
+          <p className="text-xs font-bold text-center text-[var(--text-secondary)]">
+            Memuat profil pasien dari QR Code...
+          </p>
           <SkeletonCard lines={4} />
           <SkeletonCard lines={3} />
         </div>
@@ -63,28 +73,30 @@ export function DataPasienScanPage() {
     );
   }
 
-  if (loadError) {
+  if (qrId && loadError) {
     return (
       <MobileFrameLayout title="Data Pasien" showBack onBack={() => navigate('/beranda')}>
         <EmptyState
           icon={<AlertOctagon className="w-7 h-7 text-[var(--status-danger)]" aria-hidden="true" />}
-          title="Pasien Tidak Ditemukan / Nonaktif"
+          title="Gagal Memuat Data Pasien"
           description={loadError}
           action={
             <div className="space-y-2.5">
               <button
                 type="button"
-                onClick={() => navigate('/scan')}
-                className="w-full min-h-12 px-6 rounded-2xl med-gradient-btn text-white font-bold text-sm"
+                onClick={() => setRetryCount((c) => c + 1)}
+                className="w-full min-h-12 px-6 rounded-2xl med-gradient-btn text-white font-bold text-sm inline-flex items-center justify-center gap-2"
               >
-                Scan QR Pasien Lain
+                <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                <span>Coba lagi</span>
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/beranda')}
-                className="w-full min-h-12 px-6 rounded-2xl med-card font-bold text-sm text-[var(--brand-accent-text)]"
+                className="w-full min-h-12 px-6 rounded-2xl med-card font-bold text-sm text-[var(--brand-accent-text)] inline-flex items-center justify-center gap-2"
               >
-                Kembali ke Beranda
+                <Home className="w-4 h-4" aria-hidden="true" />
+                <span>Ke Beranda</span>
               </button>
             </div>
           }
@@ -93,7 +105,7 @@ export function DataPasienScanPage() {
     );
   }
 
-  if (!activeSession) {
+  if (!activeSession || !activeSession.patientSnapshot) {
     return (
       <MobileFrameLayout title="Data Pasien" showBack onBack={() => navigate('/beranda')}>
         <EmptyState
@@ -101,13 +113,23 @@ export function DataPasienScanPage() {
           title="Belum Ada Pasien Dipindai"
           description="Pindai QR Code pada gelang pasien terlebih dahulu untuk memulai verifikasi keselamatan operasi."
           action={
-            <button
-              type="button"
-              onClick={() => navigate('/scan')}
-              className="min-h-12 px-6 rounded-2xl med-gradient-btn text-white font-bold text-sm"
-            >
-              Buka Pemindai QR
-            </button>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('/scan')}
+                className="w-full min-h-12 px-6 rounded-2xl med-gradient-btn text-white font-bold text-sm"
+              >
+                Buka Pemindai QR
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/beranda')}
+                className="w-full min-h-12 px-6 rounded-2xl med-card font-bold text-sm text-[var(--brand-accent-text)] inline-flex items-center justify-center gap-2"
+              >
+                <Home className="w-4 h-4" aria-hidden="true" />
+                <span>Ke Beranda</span>
+              </button>
+            </div>
           }
         />
       </MobileFrameLayout>
@@ -115,7 +137,8 @@ export function DataPasienScanPage() {
   }
 
   const { patientSnapshot: patient, planSnapshot: plan, dataComparison } = activeSession;
-  const isMatch = dataComparison.isMatch;
+  const isMatch = Boolean(dataComparison?.isMatch);
+  const diffs = dataComparison?.diffs ?? [];
 
   return (
     <MobileFrameLayout title="Data Pasien" showBack onBack={() => navigate('/scan')}>
@@ -181,7 +204,7 @@ export function DataPasienScanPage() {
         </section>
 
         {/* Live Data Comparison Table against Surgical Plan */}
-        {plan && dataComparison.diffs.length > 0 ? (
+        {plan && diffs.length > 0 ? (
           <section className="med-card rounded-[20px] p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
@@ -192,7 +215,7 @@ export function DataPasienScanPage() {
               </span>
             </div>
             <ul className="space-y-1.5 list-none p-0 m-0 text-xs">
-              {dataComparison.diffs.map((diff) => (
+              {diffs.map((diff) => (
                 <li
                   key={diff.field}
                   className={`flex items-center justify-between gap-2 p-2.5 rounded-xl ${
@@ -260,7 +283,7 @@ export function DataPasienScanPage() {
                 PERINGATAN: Data Tidak Sesuai Rencana Operasi!
               </p>
               <p className="text-xs leading-relaxed">
-                {dataComparison.reason ??
+                {dataComparison?.reason ??
                   'Terdapat perbedaan antara data pasien dan rencana operasi. Tombol Lanjut diblokir demi keselamatan.'}
               </p>
             </div>

@@ -41,8 +41,21 @@ export function LoginPage() {
     try {
       const profile = await login(email, password);
       showToast(`Selamat bertugas, ${profile.nama}!`, 'success');
-      if (redirectTarget && redirectTarget.startsWith('/')) {
-        navigate(redirectTarget, { replace: true });
+      let pending: string | null = redirectTarget;
+      if (!pending) {
+        try {
+          pending = sessionStorage.getItem('qr-surgery-pending-redirect');
+        } catch {
+          pending = null;
+        }
+      }
+      try {
+        sessionStorage.removeItem('qr-surgery-pending-redirect');
+      } catch {
+        // ignore
+      }
+      if (pending && pending.startsWith('/') && !pending.startsWith('/login')) {
+        navigate(pending, { replace: true });
       } else {
         navigate('/beranda', { replace: true });
       }

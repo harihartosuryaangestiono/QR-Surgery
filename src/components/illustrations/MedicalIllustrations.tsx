@@ -113,15 +113,18 @@ export function AvatarIllustration({
   name,
   size = 64,
 }: {
-  avatar: string;
-  name: string;
+  avatar?: string | null;
+  name?: string | null;
   size?: number;
 }) {
-  if (avatar.startsWith('data:image/') || avatar.startsWith('http')) {
+  const safeAvatar = typeof avatar === 'string' && avatar.trim() ? avatar : 'male-adult';
+  const safeName = typeof name === 'string' && name.trim() ? name : 'Pasien';
+
+  if (safeAvatar.startsWith('data:image/') || safeAvatar.startsWith('http')) {
     return (
       <img
-        src={avatar}
-        alt={`Foto ${name}`}
+        src={safeAvatar}
+        alt={`Foto ${safeName}`}
         width={size}
         height={size}
         className="rounded-full object-cover border-2 border-white/80 shadow-md shrink-0"
@@ -130,10 +133,10 @@ export function AvatarIllustration({
     );
   }
 
-  const isNurseFemale = avatar === 'nurse-female';
-  const isNurseMale = avatar === 'nurse-male';
-  const isFemale = avatar.startsWith('female') || isNurseFemale;
-  const isElder = avatar.includes('elder');
+  const isNurseFemale = safeAvatar === 'nurse-female';
+  const isNurseMale = safeAvatar === 'nurse-male';
+  const isFemale = safeAvatar.startsWith('female') || isNurseFemale;
+  const isElder = safeAvatar.includes('elder');
 
   const bgCircle = isNurseFemale || isNurseMale ? '#DCE7FF' : '#E0E7FF';
   const shirtColor = isNurseFemale || isNurseMale ? '#FFFFFF' : isFemale ? '#F97316' : '#3B82F6';
@@ -147,7 +150,7 @@ export function AvatarIllustration({
       viewBox="0 0 80 80"
       fill="none"
       role="img"
-      aria-label={`Avatar ${name}`}
+      aria-label={`Avatar ${safeName}`}
       className="rounded-full shrink-0 shadow-sm border-2 border-white/80"
     >
       <circle cx="40" cy="40" r="40" fill={bgCircle} />

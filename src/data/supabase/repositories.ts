@@ -284,7 +284,9 @@ const authRepo: AuthRepository = {
         callback(null);
         return;
       }
-      fetchProfileById(session.user.id).then(callback);
+      fetchProfileById(session.user.id)
+        .then(callback)
+        .catch(() => callback(null));
     });
     return () => subscription.unsubscribe();
   },
@@ -368,10 +370,18 @@ const patientsRepo: PatientRepository = {
 
   async getByQrId(qrId) {
     const supabase = getSupabaseClient();
+    const trimmed = qrId.trim();
+    if (!trimmed) return undefined;
+
+    const candidates = Array.from(
+      new Set([trimmed, trimmed.toLowerCase(), trimmed.toUpperCase()])
+    );
+
     const { data, error } = await supabase
       .from('patients')
       .select('*, surgical_plans(*)')
-      .eq('qr_id', qrId.trim())
+      .in('qr_id', candidates)
+      .limit(1)
       .maybeSingle();
 
     if (error) throw mapSupabaseError(error, 'Gagal membaca data QR pasien.');
