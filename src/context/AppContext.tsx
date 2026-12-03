@@ -99,10 +99,7 @@ interface AppContextValue {
   ) => Promise<void>;
   uploadUserAvatar: (file: File) => Promise<string>;
   updateSettings: (patch: Partial<Omit<AppSettings, 'id'>>) => Promise<void>;
-  loadPatientVerificationByQrId: (
-    qrId: string,
-    options?: { forceReload?: boolean }
-  ) => Promise<VerificationSession>;
+  loadPatientVerificationByQrId: (qrId: string) => Promise<VerificationSession>;
   startVerificationFromScan: (rawQr: string) => Promise<{ qrId: string; session: VerificationSession }>;
   startVerificationForPatient: (
     patient: Patient,
@@ -345,36 +342,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadPatientVerificationByQrId = useCallback(
-    async (rawQrId: string, options?: { forceReload?: boolean }) => {
-      const qrId = normalizeQrToken(rawQrId);
-      if (!qrId) {
-        throw new Error('Kode QR tidak valid atau kosong.');
+    async (rawQrId: string) => {
+      if (!user) {
+        throw new Error('Sesi login belum aktif. Silakan masuk terlebih dahulu.');
       }
 
-      const existing = activeSessionRef.current;
-      if (
-        !options?.forceReload &&
-        existing &&
-        existing.patientSnapshot?.qrId?.toLowerCase() === qrId.toLowerCase() &&
-        existing.status !== 'completed'
-      ) {
-        return existing;
+      const qrId = normalizeQrToken(rawQrId);
+      if (!qrId) {
+        throw new Error('Pasien tidak ditemukan');
       }
+
+      // Always clear previous patient data & verification selections on every new QR scan/open
+      await repositories.verifications.saveActiveSession(null);
+      setActiveSession(null);
 
       const found = await repositories.patients.getByQrId(qrId);
       if (!found) {
-        throw new Error(
-          `QR Code tidak dikenal. ID "${qrId}" tidak terdaftar pada sistem QR-SURGERY.`
-        );
+        throw new Error('Pasien tidak ditemukan');
       }
       if (!found.patient.isActive) {
         throw new Error(
-          `Pasien ${found.patient.nama} (${found.patient.noRM}) saat ini berstatus NONAKTIF. Verifikasi diblokir.`
+          `Pasien ${found.patient.nama} (${found.patient.noRM}) berstatus NONAKTIF. Verifikasi diblokir.`
         );
       }
       return startVerificationForPatient(found.patient, found.plan);
     },
-    [startVerificationForPatient]
+    [user, startVerificationForPatient]
   );
 
   const startVerificationFromScan = useCallback(
@@ -382,10 +375,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const parsed = parseQrPayload(rawQr);
       if (parsed.kind !== 'patient' || !parsed.qrId) {
         throw new Error(
-          'QR Code tidak valid. Pastikan QR berasal dari gelang pasien QR-SURGERY (format URL /p/<id> atau QRS-PAT-...).'
+          'QR Code tidak valid. Pastikan QR berasal dari gelang pasien QR-SURGERY.'
         );
       }
-      const session = await loadPatientVerificationByQrId(parsed.qrId, { forceReload: true });
+      const session = await loadPatientVerificationByQrId(parsed.qrId);
       return { qrId: session.patientSnapshot.qrId, session };
     },
     [loadPatientVerificationByQrId]

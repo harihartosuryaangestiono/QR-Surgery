@@ -20,9 +20,16 @@ import { formatBirthDateIndo, formatDateTimeCompact } from '../utils/formatters'
 export function DataPasienScanPage() {
   const navigate = useNavigate();
   const { qrId } = useParams<{ qrId?: string }>();
-  const { activeSession, loadPatientVerificationByQrId, clearActiveSession } = useApp();
+  const {
+    user,
+    isBooting,
+    activeSession,
+    loadPatientVerificationByQrId,
+    clearActiveSession,
+  } = useApp();
 
   const [loading, setLoading] = useState(Boolean(qrId));
+  const [loadedQrId, setLoadedQrId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
@@ -31,40 +38,45 @@ export function DataPasienScanPage() {
   }, []);
 
   useEffect(() => {
-    if (!qrId) {
-      return;
-    }
+    if (!qrId) return;
+    // Wait until login session finishes loading before fetching patient data
+    if (isBooting || !user) return;
+
     let active = true;
     (async () => {
       setLoading(true);
       setLoadError(null);
       try {
-        await loadPatientVerificationByQrId(qrId, {
-          forceReload: retryCount > 0,
-        });
-      } catch (err) {
+        await loadPatientVerificationByQrId(qrId);
         if (active) {
+          setLoadedQrId(qrId);
+        }
+      } catch (err) {
+        console.error('[QR-SURGERY DataPasienScanPage] Load patient error:', err);
+        if (active) {
+          setLoadedQrId(qrId);
           setLoadError(
-            err instanceof Error
-              ? err.message
-              : 'QR Code tidak dikenali, pasien nonaktif, atau akses ditolak.'
+            err instanceof Error ? err.message : 'Pasien tidak ditemukan'
           );
         }
       } finally {
         if (active) setLoading(false);
       }
     })();
+
     return () => {
       active = false;
     };
-  }, [qrId, retryCount, loadPatientVerificationByQrId]);
+  }, [qrId, user, isBooting, retryCount, loadPatientVerificationByQrId]);
 
-  if (qrId && loading) {
+  const waitingForQrLoad = Boolean(qrId) && (isBooting || !user || loading || loadedQrId !== qrId);
+
+  if (waitingForQrLoad) {
     return (
       <MobileFrameLayout title="Data Pasien" showBack onBack={() => navigate('/scan')}>
         <div className="space-y-4 pt-2" role="status" aria-live="polite">
           <p className="text-xs font-bold text-center text-[var(--text-secondary)]">
-            Memuat profil pasien dari QR Code...
+            Memuat data pasien dari QR Code...
           </p>
           <SkeletonCard lines={4} />
           <SkeletonCard lines={3} />
@@ -74,12 +86,17 @@ export function DataPasienScanPage() {
   }
 
   if (qrId && loadError) {
+    const isNotFound = loadError === 'Pasien tidak ditemukan';
     return (
       <MobileFrameLayout title="Data Pasien" showBack onBack={() => navigate('/beranda')}>
         <EmptyState
           icon={<AlertOctagon className="w-7 h-7 text-[var(--status-danger)]" aria-hidden="true" />}
-          title="Gagal Memuat Data Pasien"
-          description={loadError}
+          title={isNotFound ? 'Pasien tidak ditemukan' : 'Gagal Memuat Data Pasien'}
+          description={
+            isNotFound
+              ? 'ID QR Code tidak terdaftar pada database pasien QR-SURGERY.'
+              : loadError
+          }
           action={
             <div className="space-y-2.5">
               <button
@@ -252,7 +269,7 @@ export function DataPasienScanPage() {
           </section>
         ) : null}
 
-        {/* Status Banner (Computed from Real Comparison) */}
+        {/* Status Banner */}
         {isMatch ? (
           <div
             role="status"

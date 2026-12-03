@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { AlertTriangle, KeyRound, ShieldCheck } from 'lucide-react';
@@ -9,38 +9,56 @@ import { parseQrPayload } from '../utils/qrToken';
 
 export function ScanQrPage() {
   const navigate = useNavigate();
-  const { startVerificationFromScan, showToast } = useApp();
+  const { clearActiveSession, showToast } = useApp();
   const [scanError, setScanError] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const [manualInput, setManualInput] = useState('');
+  const navigatingRef = useRef(false);
 
   useEffect(() => {
     document.title = 'Scan QR Code | QR-SURGERY';
+    navigatingRef.current = false;
   }, []);
 
-  const handleQrDetected = async (rawQr: string) => {
-    if (processing) return;
-    setProcessing(true);
-    setScanError(null);
-    try {
-      const { qrId } = await startVerificationFromScan(rawQr);
-      navigate(`/p/${encodeURIComponent(qrId)}`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal membaca QR pasien.';
-      setScanError(msg);
-      showToast(msg, 'error');
-    } finally {
-      setProcessing(false);
-    }
-  };
+  const handleQrDetected = useCallback(
+    async (rawQr: string): Promise<boolean> => {
+      if (navigatingRef.current) return true;
+      setScanError(null);
+
+      const parsed = parseQrPayload(rawQr);
+      if (parsed.kind !== 'patient' || !parsed.qrId) {
+        const msg =
+          'QR Code tidak valid. Pastikan QR berasal dari gelang pasien QR-SURGERY.';
+        console.error('[QR-SURGERY ScanQrPage] Invalid QR payload:', rawQr);
+        setScanError(msg);
+        showToast(msg, 'error');
+        return false;
+      }
+
+      navigatingRef.current = true;
+      setProcessing(true);
+      try {
+        // Clear any previous patient and verification selections before opening the new patient
+        await clearActiveSession();
+        navigate(`/p/${encodeURIComponent(parsed.qrId)}`);
+        return true;
+      } catch (err) {
+        navigatingRef.current = false;
+        console.error('[QR-SURGERY ScanQrPage] Navigation/clear error:', err);
+        const msg = err instanceof Error ? err.message : 'Gagal membuka profil pasien.';
+        setScanError(msg);
+        showToast(msg, 'error');
+        return false;
+      } finally {
+        setProcessing(false);
+      }
+    },
+    [clearActiveSession, navigate, showToast]
+  );
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseQrPayload(manualInput);
-    if (parsed.kind !== 'patient' || !parsed.qrId) {
-      setScanError('Masukkan ID QR atau tautan gelang yang valid (contoh: https://domain/p/abc123).');
-      return;
-    }
+    if (processing) return;
     await handleQrDetected(manualInput);
   };
 
@@ -77,7 +95,7 @@ export function ScanQrPage() {
           </p>
         </div>
 
-        {/* Manual QR ID Fallback (when physical wristband QR is smudged) */}
+        {/* Manual QR ID Fallback */}
         <form onSubmit={handleManualSubmit} className="med-card rounded-[22px] p-4 space-y-2.5">
           <label
             htmlFor="manual-qr-id"
@@ -100,7 +118,7 @@ export function ScanQrPage() {
               disabled={processing || !manualInput.trim()}
               className="min-h-12 px-4 rounded-2xl med-gradient-btn text-white text-xs font-bold disabled:opacity-45 shrink-0"
             >
-              {processing ? 'Cari...' : 'Buka'}
+              {processing ? 'Buka...' : 'Buka'}
             </button>
           </div>
         </form>

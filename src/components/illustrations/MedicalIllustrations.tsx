@@ -197,9 +197,10 @@ export function AvatarIllustration({
 }
 
 /**
- * Interactive Anatomical Surgical Site Illustration.
- * Note on clinical orientation: Patient faces viewer, so Patient's RIGHT ("Kanan")
- * is on viewer's LEFT, and Patient's LEFT ("Kiri") is on viewer's RIGHT.
+ * Interactive Posterior (Back-View) Anatomical Surgical Site Illustration.
+ * Posterior orientation ("Tampak belakang pasien"):
+ * - Patient's LEFT ("Kiri") is on the LEFT side of the screen.
+ * - Patient's RIGHT ("Kanan") is on the RIGHT side of the screen.
  */
 export function AnatomyBodyIllustration({
   lokasi,
@@ -219,26 +220,27 @@ export function AnatomyBodyIllustration({
 
   const getMarkerPosition = (side: SisiOperasi | null): { cx: number; cy: number } | null => {
     if (!side) return null;
-    const isRightPatient = side === 'Kanan'; // left side on front-view SVG
+    // Posterior view: Kiri = left side of screen, Kanan = right side of screen
+    const isLeftOnScreen = side === 'Kiri';
     const isCenter = side === 'Tengah';
 
     switch (lokasi) {
       case 'Lutut':
-        return { cx: isRightPatient ? 132 : 188, cy: 132 };
+        return { cx: isLeftOnScreen ? 130 : 190, cy: 120 };
       case 'Pinggul':
-        return { cx: isRightPatient ? 130 : 190, cy: 112 };
+        return { cx: isLeftOnScreen ? 136 : 184, cy: 118 };
       case 'Pergelangan Tangan':
-        return { cx: isRightPatient ? 96 : 224, cy: 156 };
+        return { cx: isLeftOnScreen ? 96 : 224, cy: 156 };
       case 'Bahu':
-        return { cx: isRightPatient ? 114 : 206, cy: 76 };
+        return { cx: isLeftOnScreen ? 114 : 206, cy: 76 };
       case 'Kandung Empedu':
-        return { cx: isRightPatient ? 142 : 178, cy: 118 };
+        return { cx: isLeftOnScreen ? 142 : 178, cy: 118 };
       case 'Mata':
-        return { cx: isRightPatient ? 150 : 170, cy: 40 };
+        return { cx: isLeftOnScreen ? 150 : 170, cy: 40 };
       case 'Kepala':
-        return { cx: isCenter ? 160 : isRightPatient ? 146 : 174, cy: 32 };
+        return { cx: isCenter ? 160 : isLeftOnScreen ? 146 : 174, cy: 34 };
       default:
-        return { cx: isCenter ? 160 : isRightPatient ? 138 : 182, cy: 115 };
+        return { cx: isCenter ? 160 : isLeftOnScreen ? 138 : 182, cy: 115 };
     }
   };
 
@@ -247,12 +249,16 @@ export function AnatomyBodyIllustration({
   const markerColor = isMismatch ? '#DC2626' : '#16A34A';
 
   return (
-    <div className="relative flex flex-col items-center">
+    <div className="relative flex flex-col items-center w-full gap-2">
+      <span className="inline-flex items-center px-3 py-1 rounded-full med-card-muted text-[11px] font-extrabold tracking-wide text-[var(--brand-accent-text)]">
+        Tampak belakang pasien
+      </span>
+
       <svg
-        viewBox="0 0 320 220"
+        viewBox="0 0 320 232"
         className="w-full max-w-[300px] h-auto"
         role="img"
-        aria-label={`Ilustrasi anatomi ${lokasi}. ${
+        aria-label={`Ilustrasi tampak belakang pasien pada ${lokasi}. Kiri di sisi kiri, Kanan di sisi kanan. ${
           selectedSide
             ? `Sisi dipilih: ${selectedSide}.`
             : 'Belum ada sisi operasi dipilih.'
@@ -265,66 +271,95 @@ export function AnatomyBodyIllustration({
           </radialGradient>
         </defs>
 
-        {/* Orientation badges */}
+        {/* Posterior Orientation Labels: KIRI on left, KANAN on right */}
         <text
-          x="36"
-          y="22"
-          fontSize="11"
-          fontWeight="700"
+          x="104"
+          y="20"
+          textAnchor="middle"
+          fontSize="11.5"
+          fontWeight="800"
           fill="currentColor"
-          opacity="0.65"
+          opacity="0.75"
         >
-          KANAN (Pasien)
+          KIRI
         </text>
         <text
-          x="208"
-          y="22"
-          fontSize="11"
-          fontWeight="700"
+          x="216"
+          y="20"
+          textAnchor="middle"
+          fontSize="11.5"
+          fontWeight="800"
           fill="currentColor"
-          opacity="0.65"
+          opacity="0.75"
         >
-          KIRI (Pasien)
+          KANAN
         </text>
 
         {!isUpper && !isTorso ? (
-          /* Lower Limbs / Knees Focus (matches mockup clearly) */
+          /* Posterior Lower Limbs (Back of Knees + Calves + Achilles + Heels) */
           <g>
-            {/* Left-on-screen = Patient's Right Leg */}
+            {/* Left Leg (KIRI — left side of screen) */}
+            {/* Thigh & Calf */}
             <path
-              d="M116 32L146 32L144 122L141 190L121 190L118 122Z"
+              d="M112 30L148 30L146 112C148 122 150 138 147 156L142 188H120L115 156C112 138 113 122 114 112Z"
               fill="#F3C6A5"
               stroke="#C68E68"
               strokeWidth="2"
+              strokeLinejoin="round"
             />
-            {/* Right-on-screen = Patient's Left Leg */}
+            {/* Popliteal Crease (lipatan belakang lutut kiri) */}
+            <path d="M117 115Q130 120 143 115" stroke="#B67852" strokeWidth="2" fill="none" strokeLinecap="round" />
+            <path d="M119 122Q130 125 141 122" stroke="#B67852" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+            {/* Calf muscle & Achilles tendon shadow */}
+            <path d="M123 136Q130 156 131 182" stroke="#D49A74" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+            {/* Left Heel (tumit belakang) */}
             <path
-              d="M174 32L204 32L202 122L199 190L179 190L176 122Z"
-              fill="#F3C6A5"
+              d="M118 188H144L147 206C147 214 139 218 131 218C123 218 115 214 115 206Z"
+              fill="#E5B08C"
               stroke="#C68E68"
               strokeWidth="2"
             />
-            {/* Kneecap lines */}
-            <path d="M124 128Q132 122 140 128" stroke="#C68E68" strokeWidth="1.8" fill="none" />
-            <path d="M180 128Q188 122 196 128" stroke="#C68E68" strokeWidth="1.8" fill="none" />
-            {/* Surgical shoes */}
-            <path d="M120 190H143L146 202H115C115 196 117 192 120 190Z" fill="#1E3A8A" />
-            <path d="M177 190H200C203 192 205 196 205 202H174L177 190Z" fill="#1E3A8A" />
+            <path d="M122 206Q131 212 140 206" stroke="#B67852" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+
+            {/* Right Leg (KANAN — right side of screen) */}
+            {/* Thigh & Calf */}
+            <path
+              d="M172 30L208 30L206 112C207 122 208 138 205 156L200 188H178L173 156C170 138 172 122 174 112Z"
+              fill="#F3C6A5"
+              stroke="#C68E68"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            {/* Popliteal Crease (lipatan belakang lutut kanan) */}
+            <path d="M177 115Q190 120 203 115" stroke="#B67852" strokeWidth="2" fill="none" strokeLinecap="round" />
+            <path d="M179 122Q190 125 201 122" stroke="#B67852" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+            {/* Calf muscle & Achilles tendon shadow */}
+            <path d="M197 136Q190 156 189 182" stroke="#D49A74" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+            {/* Right Heel (tumit belakang) */}
+            <path
+              d="M176 188H202L205 206C205 214 197 218 189 218C181 218 173 214 173 206Z"
+              fill="#E5B08C"
+              stroke="#C68E68"
+              strokeWidth="2"
+            />
+            <path d="M180 206Q189 212 198 206" stroke="#B67852" strokeWidth="1.8" fill="none" strokeLinecap="round" />
           </g>
         ) : (
-          /* Upper Body / Full Torso Focus */
+          /* Posterior Upper Body / Full Back View */
           <g>
-            {/* Head */}
-            <circle cx="160" cy="40" r="19" fill="#F3C6A5" stroke="#C68E68" strokeWidth="2" />
+            {/* Back of Head (hair) */}
+            <circle cx="160" cy="40" r="19" fill="#475569" stroke="#334155" strokeWidth="2" />
             {/* Neck */}
             <rect x="152" y="57" width="16" height="10" fill="#F3C6A5" />
-            {/* Torso */}
+            {/* Back / Torso */}
             <path
               d="M116 70C116 64 134 64 160 64C186 64 204 64 204 70L198 148H122L116 70Z"
               fill="#DBEAFE"
               stroke="#3B5BDB"
               strokeWidth="2"
             />
+            {/* Spine line */}
+            <line x1="160" y1="70" x2="160" y2="142" stroke="#93C5FD" strokeWidth="2" strokeDasharray="3 3" />
             {/* Arms */}
             <path
               d="M116 72L92 158L104 162L122 92"
@@ -338,35 +373,35 @@ export function AnatomyBodyIllustration({
               stroke="#C68E68"
               strokeWidth="2"
             />
-            {/* Hips / Upper Legs */}
+            {/* Hips / Posterior Legs */}
             <path d="M122 148H156L153 202H125Z" fill="#93C5FD" stroke="#3B5BDB" strokeWidth="1.8" />
             <path d="M164 148H198L195 202H167Z" fill="#93C5FD" stroke="#3B5BDB" strokeWidth="1.8" />
           </g>
         )}
 
-        {/* Zoom Inset Circle (diagnostic callout) */}
+        {/* Zoom / Status Callout Badge */}
         <g>
           <circle
-            cx="52"
-            cy="112"
+            cx="46"
+            cy="72"
             r="34"
             fill="#FFFFFF"
             stroke={selectedSide ? markerColor : '#94A3B8'}
             strokeWidth="3"
           />
           <text
-            x="52"
-            y="108"
+            x="46"
+            y="68"
             textAnchor="middle"
-            fontSize="9.5"
+            fontSize="9"
             fontWeight="700"
             fill="#1E293B"
           >
             {lokasi}
           </text>
           <text
-            x="52"
-            y="123"
+            x="46"
+            y="83"
             textAnchor="middle"
             fontSize="10"
             fontWeight="800"
@@ -376,12 +411,12 @@ export function AnatomyBodyIllustration({
           </text>
         </g>
 
-        {/* Active Site Marker */}
+        {/* Active Site Marker (always synced with selectedSide) */}
         {activePoint ? (
           <g>
             <line
-              x1="84"
-              y1="112"
+              x1="78"
+              y1="78"
               x2={activePoint.cx}
               y2={activePoint.cy}
               stroke={markerColor}

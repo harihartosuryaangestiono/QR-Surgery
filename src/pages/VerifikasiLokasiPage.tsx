@@ -48,7 +48,7 @@ export function VerifikasiLokasiPage() {
   const sideEval = compareSurgicalSide(selectedSide, expectedSide);
 
   const sideOptions: SisiOperasi[] =
-    expectedSide === 'Tengah' ? ['Kanan', 'Kiri', 'Tengah'] : ['Kanan', 'Kiri'];
+    expectedSide === 'Tengah' ? ['Kiri', 'Tengah', 'Kanan'] : ['Kiri', 'Kanan'];
 
   const handleSelectSide = async (side: SisiOperasi) => {
     await selectSurgicalSide(side);
@@ -93,7 +93,7 @@ export function VerifikasiLokasiPage() {
         {/* Side Selector (Starts Empty!) */}
         <fieldset className="space-y-2.5">
           <legend className="text-center w-full text-base font-extrabold text-[var(--brand-accent-text)]">
-            Lokasi Operasi (Pilih Sisi Aktual)
+            Lokasi Operasi (Tampak Belakang — Pilih Sisi)
           </legend>
 
           <div
